@@ -383,8 +383,19 @@ static void skde_erase_chip(adapter_t *adapter)
 static void skde_close(adapter_t *adapter, int power_on)
 {
     skde_adapter_t *a = (skde_adapter_t *) adapter;
+    unsigned char ret[64];
+    uint32_t entry_exit_store[16], exec_run[64];
 
-    /* Release the target so it boots its application normally. */
+    /* Leave EJTAG debug mode with the SKDE Exec_run routine when the target
+       is halted in debug entry (state 3), then boot normally. */
+    if (skde_state(a) == 3) {
+        if (skde_dm_exec(a, DebugEntry, 0, 0, 0, 0, 0, 0, ret) == 0) {
+            memcpy(entry_exit_store, ret, 64);
+            memcpy(exec_run, Exec_run, sizeof(exec_run));
+            memcpy(exec_run + 12, entry_exit_store + 6, 10 * 4);
+            skde_dm_exec(a, exec_run, 0, 0, 0, 0, 0, 0, 0);
+        }
+    }
     skde_mclr(a, 1);
     usleep(20000);
     skde_ir(a, EJTAG_SEL);
