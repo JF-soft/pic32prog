@@ -77,3 +77,16 @@ boot flash. Intel HEX files must include an Extended Linear Address record
 If the debugger is ever forced into `04d8:00e1` bootloader mode, reflash
 `P3201SK0208.BIN` from MPLAB X 5.50's `SKDE.jar` as described in
 [`SKDE_PROTOCOL.md`](SKDE_PROTOCOL.md).
+
+## Boot flash erase / programming fixes (2.0.267)
+
+- `skde_program_block()` now reads boot flash words with `data[i]` (the
+  previous `data + i * 4` on an `unsigned *` advanced 16 bytes per word).
+- `ErasePFM` (`NVMCON=0x4005`) erases program flash only. To erase boot flash,
+  `skde_erase_chip()` provides `EraseBFM` using Page Erase (`NVMCON=0x4004`)
+  over the three 4 KB BFM pages, enabled **only** when
+  `PIC32PROG_ERASE_BFM=1` is set (so normal `west flash` never touches the
+  bootloader or DEVCFG).
+- Verified on DM320004: BFM readback SHA256 matches the original backup
+  byte-for-byte, three consecutive program+verify cycles pass, and
+  `ejtag_state` stays 2 (run).
