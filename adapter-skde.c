@@ -368,19 +368,15 @@ static void skde_program_block(adapter_t *adapter, unsigned addr, unsigned *data
 static void skde_erase_chip(adapter_t *adapter)
 {
     skde_adapter_t *a = (skde_adapter_t *) adapter;
-    unsigned status;
+    unsigned char ret[64];
 
-    skde_mclr(a, 1);
-    usleep(100000);
-    skde_ir(a, MTAP_SEL);
-    skde_ir(a, MTAP_COMMAND);
-    status = skde_dr32(a, 0xfc000000);      /* MCHP_ERASE */
-    status = skde_dr32(a, 0);
-    while (status & 0x04)                   /* FC_BUSY */
-        status = skde_dr32(a, 0);
-    while (! (status & 0x08))               /* FC_CFG_READY */
-        status = skde_dr32(a, 0);
-    skde_reset_cpu(a);
+    /* Erase program flash only (ErasePFM), preserving the boot flash
+       and DEVCFG configuration words. */
+    if (skde_dm_exec(a, ErasePFM, 0, 0, 0, 0, 0, 0, ret) < 0) {
+        fprintf(stderr, "skde: erase_pfm failed\n");
+        exit(1);
+    }
+    usleep(50000);
     skde_reset_cpu(a);
 }
 
