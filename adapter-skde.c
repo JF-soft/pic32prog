@@ -298,12 +298,22 @@ static void skde_read_data(adapter_t *adapter, unsigned addr,
     free(buf);
 }
 
+static unsigned skde_phys_addr(unsigned addr)
+{
+    if (addr >= 0xA0000000 && addr < 0xC0000000)
+        return addr - 0xA0000000;
+    if (addr >= 0x80000000 && addr < 0xA0000000)
+        return addr - 0x80000000;
+    return addr;
+}
+
 static void skde_program_word(adapter_t *adapter, unsigned addr, unsigned word)
 {
     skde_adapter_t *a = (skde_adapter_t *) adapter;
     unsigned char ret[64];
     int waited = 0;
 
+    addr = skde_phys_addr(addr);
     if (skde_dm_exec(a, Pgmword, addr, word, 0, 0, 0, 0, ret) < 0) {
         fprintf(stderr, "skde: program_word at %08x failed\n", addr);
         exit(1);
@@ -349,12 +359,29 @@ static void skde_program_block(adapter_t *adapter, unsigned addr, unsigned *data
     memset(buf, 0xff, sizeof(buf));
     memcpy(buf, data, nwords * 4);
 
+    /* NVMADDR expects a physical address (0x1d...... / 0x1fc......),
+       while pic32prog passes KSEG0/KSEG1 virtual addresses. */
+    addr = skde_phys_addr(addr);
+
+    /* Boot flash cannot be programmed by the PFM row prologue (FlashProlog);
+       use Pgmword (NVMCON=0x4001) word programming instead. */
+    if (addr >= 0x1FC00000 && addr < 0x1FC03000) {
+        for (unsigned i = 0; i < nwords; i++) {
+            unsigned word;
+            memcpy(&word, data + i * 4, 4);
+            if (word != 0xFFFFFFFF)
+                skde_program_word(adapter, addr + i * 4, word);
+        }
+        return;
+    }
+
     /* Load pgmLoop into target RAM at 0xa0000820. */
     if (skde_dm_exec(a, Copytoram, 0xa0000820, 32,
                      sizeof(pgmloop), pgmloop, 0, 0, ret) < 0) {
         fprintf(stderr, "skde: copytoram pgmLoop failed\n");
         exit(1);
     }
+
     /* flashProlog + data: the firmware does not send a 64-byte return block
        for this routine; allow the row programming to finish. */
     if (skde_dm_exec(a, FlashProlog, addr, aligned,
