@@ -284,8 +284,18 @@ static void skde_read_data(adapter_t *adapter, unsigned addr,
         unsigned chunk = (bytes + 127) / 128 * 32;
         if (chunk > 8192)
             chunk = 8192;
-        if (skde_dm_exec(a, Copyfromram, src, chunk, 0, 0,
-                         chunk * 4, buf, ret) < 0) {
+        int ok = 0;
+        for (int attempt = 0; attempt < 3 && !ok; attempt++) {
+            ok = skde_dm_exec(a, Copyfromram, src, chunk, 0, 0,
+                              chunk * 4, buf, ret) == 0;
+            if (!ok) {
+                /* Re-enter debug entry (clears any pending target interrupt)
+                   before retrying the copy. */
+                usleep(20000);
+                skde_get_idcode(&a->adapter);
+            }
+        }
+        if (!ok) {
             fprintf(stderr, "skde: copyfromram failed\n");
             exit(1);
         }
