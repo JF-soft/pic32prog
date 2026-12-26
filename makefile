@@ -95,6 +95,7 @@ adapter-pickit2.o: adapter-pickit2.c adapter.h hidapi/hidapi/hidapi.h pickit2.h 
 adapter-stk500v2.o: adapter-stk500v2.c adapter.h pic32.h serial.h
 adapter-uhb.o: adapter-uhb.c adapter.h hidapi/hidapi/hidapi.h pic32.h
 adapter-skde.o: adapter-skde.c adapter.h skde_mdi.h
+adapter-skde.o: adapter-skde.c adapter.h skde_mdi.h
 configure.o: configure.c target.h adapter.h
 executive.o: executive.c pic32.h
 family-mx1.o: family-mx1.c pic32.h

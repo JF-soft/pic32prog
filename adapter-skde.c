@@ -355,20 +355,14 @@ static void skde_program_block(adapter_t *adapter, unsigned addr, unsigned *data
         fprintf(stderr, "skde: copytoram pgmLoop failed\n");
         exit(1);
     }
-    /* flashProlog + data */
+    /* flashProlog + data: the firmware does not send a 64-byte return block
+       for this routine; allow the row programming to finish. */
     if (skde_dm_exec(a, FlashProlog, addr, aligned,
-                     sizeof(buf), buf, 0, 0, ret) < 0) {
+                     sizeof(buf), buf, 0, 0, 0) < 0) {
         fprintf(stderr, "skde: flashProlog at %08x failed\n", addr);
         exit(1);
     }
-}
-
-static void skde_program_row(adapter_t *adapter, unsigned addr,
-                             unsigned *data, unsigned words_per_row)
-{
-    skde_program_word(adapter, addr, 0);   /* placeholder: block path preferred */
-    (void) data;
-    (void) words_per_row;
+    usleep(50000);
 }
 
 static void skde_erase_chip(adapter_t *adapter)
@@ -393,8 +387,17 @@ static void skde_erase_chip(adapter_t *adapter)
 static void skde_close(adapter_t *adapter, int power_on)
 {
     skde_adapter_t *a = (skde_adapter_t *) adapter;
-    (void) power_on;
+
+    /* Release the target so it boots its application normally. */
+    skde_mclr(a, 1);
+    usleep(20000);
+    skde_ir(a, EJTAG_SEL);
+    skde_simple(a, CMD_RESET, 0, 0, 0);
+    skde_simple(a, CMD_RESET, 0, 0, 0);
+    skde_ir(a, 0x0d);                      /* ETAP_NORMALBOOT */
     skde_mclr(a, 0);
+    usleep(20000);
+    (void) power_on;
     libusb_release_interface(a->dev, 0);
     libusb_close(a->dev);
     libusb_exit(a->ctx);
@@ -436,19 +439,19 @@ adapter_t *adapter_open_skde(int vid, int pid, const char *serial)
         free(a);
         return 0;
     }
-    a->adapter.flags = AD_READ | AD_PROBE;
+    a->adapter.flags = AD_READ | AD_WRITE | AD_ERASE | AD_PROBE;
     a->adapter.close = skde_close;
     a->adapter.get_idcode = skde_get_idcode;
     a->adapter.read_word = skde_read_word;
     a->adapter.read_data = skde_read_data;
     a->adapter.load_executive = 0;         /* use native SKDE MDI routines */
     a->adapter.verify_data = 0;            /* pic32prog verifies via read_data */
-    a->adapter.program_block = 0;
-    a->adapter.program_row = 0;
-    a->adapter.program_word = 0;
-    a->adapter.program_double_word = 0;
-    a->adapter.program_quad_word = 0;
-    a->adapter.erase_chip = 0;
+    a->adapter.program_block = skde_program_block;
+    a->adapter.program_row = 0;            /* block path used by target.c */
+    a->adapter.program_word = skde_program_word;
+    a->adapter.program_double_word = skde_program_double_word;
+    a->adapter.program_quad_word = skde_program_quad_word;
+    a->adapter.erase_chip = skde_erase_chip;
     printf("Adapter: PIC32 Starter Kit (SKDE) Version %u.%u\n", reply[3], reply[2]);
     return &a->adapter;
 }
