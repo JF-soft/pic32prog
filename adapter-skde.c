@@ -377,8 +377,7 @@ static void skde_program_block(adapter_t *adapter, unsigned addr, unsigned *data
        use Pgmword (NVMCON=0x4001) word programming instead. */
     if (addr >= 0x1FC00000 && addr < 0x1FC03000) {
         for (unsigned i = 0; i < nwords; i++) {
-            unsigned word;
-            memcpy(&word, data + i * 4, 4);
+            unsigned word = data[i];
             if (word != 0xFFFFFFFF)
                 skde_program_word(adapter, addr + i * 4, word);
         }
@@ -414,6 +413,21 @@ static void skde_erase_chip(adapter_t *adapter)
         exit(1);
     }
     usleep(50000);
+
+    /* Erase boot flash too only when explicitly requested (recovery /
+     * bootloader update). ErasePFM (NVMCON=0x4005) does not touch BFM. */
+    if (getenv("PIC32PROG_ERASE_BFM") != NULL) {
+        /* BFM consists of three 4 KB pages (12 KB total on MX795F512L).
+         * NVMCON=0x4004 is Page Erase; NVMADDR selects the page. */
+        for (unsigned page = 0; page < 3; page++) {
+            if (skde_dm_exec(a, EraseBFM, 0x1FC00000 + page * 0x1000,
+                             0, 0, 0, 0, 0, ret) < 0) {
+                fprintf(stderr, "skde: erase_bfm failed\n");
+                exit(1);
+            }
+            usleep(50000);
+        }
+    }
     skde_reset_cpu(a);
 }
 
