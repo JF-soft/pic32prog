@@ -333,6 +333,7 @@ static const struct {
     { "hidboot",    adapter_open_hidboot        },
     { "an1388",     adapter_open_an1388         },
     { "uhb",        adapter_open_uhb            },
+    { "skde",       adapter_open_skde           },
     { 0 },
 };
 
@@ -374,7 +375,9 @@ static adapter_t *open_usb_adapter(const char *port_name, int interface, int spe
 
     if (!port_name) {
         /* Autodetect the device from a list of known adapters. */
-        adapter_t *a = adapter_open_pickit2(0, 0, 0);
+        adapter_t *a = adapter_open_skde(0, 0, 0);
+        if (! a)
+            a = adapter_open_pickit2(0, 0, 0);
 		if(a && (INTERFACE_JTAG == interface)){
 			fprintf(stderr, "Found Pickit2, but it does not support the JTAG interface\n");
 			return 0;

@@ -60,6 +60,7 @@ adapter_t *adapter_open_bitbang(const char *port, int baud_rate);
 adapter_t *adapter_open_an1388_uart(const char *port, int baud_rate);
 adapter_t *adapter_open_stk500v2(const char *port, int baud_rate);
 adapter_t *adapter_open_uhb(int vid, int pid, const char *serial);
+adapter_t *adapter_open_skde(int vid, int pid, const char *serial);
 
 void mdelay(unsigned msec);
 extern int debug_level;

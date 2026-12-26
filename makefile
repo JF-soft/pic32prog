@@ -33,7 +33,7 @@ endif
 
 PROG_OBJS       = pic32prog.o target.o executive.o serial.o \
                   adapter-pickit2.o adapter-hidboot.o adapter-an1388.o \
-                  adapter-bitbang.o adapter-stk500v2.o adapter-uhb.o \
+                  adapter-bitbang.o adapter-stk500v2.o adapter-uhb.o adapter-skde.o \
                   adapter-an1388-uart.o configure.o \
                   family-mx1.o family-mx3.o family-mz.o family-mm.o family-mk.o $(HIDLIB)
 
@@ -94,6 +94,7 @@ adapter-pickit2.o: adapter-pickit2.c adapter.h hidapi/hidapi/hidapi.h pickit2.h 
   pic32.h
 adapter-stk500v2.o: adapter-stk500v2.c adapter.h pic32.h serial.h
 adapter-uhb.o: adapter-uhb.c adapter.h hidapi/hidapi/hidapi.h pic32.h
+adapter-skde.o: adapter-skde.c adapter.h skde_mdi.h
 configure.o: configure.c target.h adapter.h
 executive.o: executive.c pic32.h
 family-mx1.o: family-mx1.c pic32.h
