@@ -460,7 +460,7 @@ int verify_block(target_t *mc, unsigned addr)
     if (addr >= BOOTV_KSEG0_BASE && addr < BOOTV_KSEG0_BASE + boot_bytes) {
         data = boot_data;
         offset = addr - BOOTV_KSEG0_BASE;
-    } if (addr >= BOOTV_KSEG1_BASE && addr < BOOTV_KSEG1_BASE + boot_bytes) {
+    } else if (addr >= BOOTV_KSEG1_BASE && addr < BOOTV_KSEG1_BASE + boot_bytes) {
         data = boot_data;
         offset = addr - BOOTV_KSEG1_BASE;
     } else if (addr >= BOOTP_BASE && addr < BOOTP_BASE + boot_bytes) {
