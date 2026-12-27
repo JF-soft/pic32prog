@@ -7,7 +7,7 @@
  * programming the target flash.  This adapter uses those routines, so no
  * Programming Executive (PE) download is needed.
  *
- * Protocol details: docs/PROTOCOLO_SKDE.md in the parent workspace.
+ * Protocol details: docs/SKDE_PROTOCOL.md.
  *
  * skde_mdi.h contains M4K instruction words from MPLAB X 5.50's commandsDump
  * (Microchip proprietary data, used here only as protocol constants).
@@ -55,7 +55,24 @@ typedef struct {
     adapter_t adapter;
     libusb_context *ctx;
     libusb_device_handle *dev;
+    int error;                      /* set on USB or protocol error */
 } skde_adapter_t;
+
+extern unsigned boot_used;
+
+static void skde_fail(skde_adapter_t *a, const char *msg)
+{
+    a->error = 1;
+    fprintf(stderr, "skde: %s\n", msg);
+}
+
+static void skde_check_error(skde_adapter_t *a, const char *what)
+{
+    if (a->error) {
+        fprintf(stderr, "skde: %s aborted after a USB/protocol error\n", what);
+        exit(1);
+    }
+}
 
 static int skde_cmd(skde_adapter_t *a, const unsigned char *cmd, int len,
                     unsigned char *reply, int reply_len)
@@ -63,16 +80,28 @@ static int skde_cmd(skde_adapter_t *a, const unsigned char *cmd, int len,
     unsigned char buf[64] = { 0 };
     int actual = 0, rc;
 
-    if (len > 64)
+    if (len > 64) {
+        skde_fail(a, "command too long");
         return -1;
+    }
     memcpy(buf, cmd, len);
     rc = libusb_bulk_transfer(a->dev, EP_CMD_OUT, buf, 64, &actual, 2000);
-    if (rc < 0)
+    if (rc < 0 || actual != 64) {
+        skde_fail(a, "EP1 OUT transfer failed");
         return -1;
+    }
     if (reply_len) {
         rc = libusb_bulk_transfer(a->dev, EP_CMD_IN, reply, reply_len, &actual, 5000);
-        if (rc < 0 || actual < reply_len)
+        if (rc < 0 || actual < reply_len) {
+            skde_fail(a, "EP1 IN transfer failed");
             return -1;
+        }
+        if (reply[0] != cmd[0]) {
+            fprintf(stderr, "skde: unexpected EP1 reply %02x (expected %02x)\n",
+                    reply[0], cmd[0]);
+            a->error = 1;
+            return -1;
+        }
     }
     return 0;
 }
@@ -88,8 +117,10 @@ static unsigned char skde_ir(skde_adapter_t *a, unsigned char ir)
 {
     unsigned char cmd[3] = { CMD_IR_SEND, 5, ir };
     unsigned char reply[3];
-    if (skde_cmd(a, cmd, 3, reply, 3) < 0)
+    if (skde_cmd(a, cmd, 3, reply, 3) < 0) {
+        fprintf(stderr, "skde: IR %02x failed\n", ir);
         return 0;
+    }
     return reply[2];
 }
 
@@ -101,8 +132,10 @@ static unsigned skde_dr32(skde_adapter_t *a, unsigned value)
         (value >> 16) & 0xff, (value >> 24) & 0xff,
     };
     unsigned char reply[6];
-    if (skde_cmd(a, cmd, 6, reply, 6) < 0)
+    if (skde_cmd(a, cmd, 6, reply, 6) < 0) {
+        fprintf(stderr, "skde: DR %08x failed\n", value);
         return 0;
+    }
     return reply[2] | (reply[3] << 8) | (reply[4] << 16) | (reply[5] << 24);
 }
 
@@ -110,7 +143,7 @@ static int skde_state(skde_adapter_t *a)
 {
     unsigned char reply[3];
     if (skde_simple(a, CMD_GET_STATE, 0, reply, 3) < 0)
-        return 0;
+        return -1;
     return reply[2];
 }
 
@@ -138,15 +171,25 @@ static void skde_reset_cpu(skde_adapter_t *a)
     skde_ir(a, EJTAG_CONTROL);
     skde_mclr(a, 0);
     usleep(50000);
-    skde_wait_debug_entry(a, 3000);
+    skde_check_error(a, "reset");
+    if (! skde_wait_debug_entry(a, 3000)) {
+        if (! a->error)
+            fprintf(stderr, "skde: timeout waiting for debug entry\n");
+        skde_check_error(a, "debug entry");
+    }
 }
 
 static int skde_wait_debug_entry(skde_adapter_t *a, int msec)
 {
-    int waited = 0;
+    int waited = 0, state;
     unsigned char ret[64];
 
-    while (skde_state(a) != 3) {
+    for (;;) {
+        state = skde_state(a);
+        if (state < 0)
+            return 0;
+        if (state == 3)
+            break;
         if (waited >= msec)
             return 0;
         usleep(20000);
@@ -193,15 +236,17 @@ static int skde_dm_exec(skde_adapter_t *a, const uint32_t *words,
         return -1;
     memcpy(code, words, sizeof(code));
     rc = libusb_bulk_transfer(a->dev, EP_DATA_OUT, code, sizeof(code), &actual, 10000);
-    if (rc < 0) {
+    if (rc < 0 || actual != sizeof(code)) {
         if (debug_level > 0) fprintf(stderr, "skde: dm code write: %s\n", libusb_error_name(rc));
+        a->error = 1;
         return -1;
     }
     if (send && send_len) {
         rc = libusb_bulk_transfer(a->dev, EP_DATA_OUT, (unsigned char *) send,
                                   send_len, &actual, 10000);
-        if (rc < 0) {
+        if (rc < 0 || actual != send_len) {
             if (debug_level > 0) fprintf(stderr, "skde: dm send: %s\n", libusb_error_name(rc));
+            a->error = 1;
             return -1;
         }
     }
@@ -211,6 +256,7 @@ static int skde_dm_exec(skde_adapter_t *a, const uint32_t *words,
             if (debug_level > 0)
                 fprintf(stderr, "skde: dm bulk-in %d bytes: %s, actual=%d\n",
                         bulk_in_len, libusb_error_name(rc), actual);
+            a->error = 1;
             return -1;
         }
     }
@@ -220,6 +266,7 @@ static int skde_dm_exec(skde_adapter_t *a, const uint32_t *words,
             if (debug_level > 0)
                 fprintf(stderr, "skde: dm ret: %s, actual=%d\n",
                         libusb_error_name(rc), actual);
+            a->error = 1;
             return -1;
         }
     }
@@ -239,6 +286,7 @@ static unsigned skde_get_idcode(adapter_t *adapter)
     skde_ir(a, MTAP_SEL);
     skde_ir(a, 1);                         /* MTAP_IDCODE */
     idcode = skde_dr32(a, 0);
+    skde_check_error(a, "IDCODE read");
     skde_reset_cpu(a);                    /* pic32_reset + DebugEntry via EP2 */
     return idcode;
 }
@@ -251,6 +299,7 @@ static unsigned skde_read_word(adapter_t *adapter, unsigned addr)
 
     if (skde_dm_exec(a, ReadWord, addr | 0xa0000000, 0, 0, 0, 0, 0, ret) == 0)
         memcpy(&value, ret + 4, 4);
+    skde_check_error(a, "read_word");
     return value;
 }
 
@@ -286,6 +335,7 @@ static void skde_read_data(adapter_t *adapter, unsigned addr,
             chunk = 8192;
         int ok = 0;
         for (int attempt = 0; attempt < 3 && !ok; attempt++) {
+            a->error = 0;
             ok = skde_dm_exec(a, Copyfromram, src, chunk, 0, 0,
                               chunk * 4, buf, ret) == 0;
             if (!ok) {
@@ -296,7 +346,7 @@ static void skde_read_data(adapter_t *adapter, unsigned addr,
             }
         }
         if (!ok) {
-            fprintf(stderr, "skde: copyfromram failed\n");
+            fprintf(stderr, "skde: copyfromram failed at %08x\n", src);
             exit(1);
         }
         unsigned take = bytes < chunk * 4 ? bytes : chunk * 4;
@@ -328,9 +378,16 @@ static void skde_program_word(adapter_t *adapter, unsigned addr, unsigned word)
         fprintf(stderr, "skde: program_word at %08x failed\n", addr);
         exit(1);
     }
-    while (skde_state(a) != 4) {
+    for (;;) {
+        int state = skde_state(a);
+        if (state == 4)
+            break;
+        if (state < 0) {
+            fprintf(stderr, "skde: program_word at %08x lost USB connection\n", addr);
+            exit(1);
+        }
         if (waited++ > 500) {
-            fprintf(stderr, "skde: timeout after program_word\n");
+            fprintf(stderr, "skde: timeout after program_word at %08x\n", addr);
             exit(1);
         }
         usleep(1000);
@@ -405,6 +462,15 @@ static void skde_erase_chip(adapter_t *adapter)
 {
     skde_adapter_t *a = (skde_adapter_t *) adapter;
     unsigned char ret[64];
+    const char *erase_bfm = getenv("PIC32PROG_ERASE_BFM");
+
+    /* Guard against erasing the boot flash without a replacement image:
+       erasing BFM and DEVCFG disables the on-board debugger. */
+    if (erase_bfm != NULL && strcmp(erase_bfm, "1") == 0 && ! boot_used) {
+        fprintf(stderr, "skde: PIC32PROG_ERASE_BFM=1 requires an input file "
+                "containing boot flash/DEVCFG data; aborting before erase\n");
+        exit(1);
+    }
 
     /* Erase program flash only (ErasePFM), preserving the boot flash
        and DEVCFG configuration words. */
@@ -414,9 +480,10 @@ static void skde_erase_chip(adapter_t *adapter)
     }
     usleep(50000);
 
-    /* Erase boot flash too only when explicitly requested (recovery /
+    /* Erase boot flash too only when explicitly requested as "1" (recovery /
      * bootloader update). ErasePFM (NVMCON=0x4005) does not touch BFM. */
-    if (getenv("PIC32PROG_ERASE_BFM") != NULL) {
+    if (erase_bfm != NULL && strcmp(erase_bfm, "1") == 0) {
+        fprintf(stderr, "skde: erasing boot flash and DEVCFG as requested\n");
         /* BFM consists of three 4 KB pages (12 KB total on MX795F512L).
          * NVMCON=0x4004 is Page Erase; NVMADDR selects the page. */
         for (unsigned page = 0; page < 3; page++) {
