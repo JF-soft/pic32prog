@@ -8,8 +8,15 @@ CCARCH          =
 
 # Linux
 ifeq ($(UNAME),Linux)
-    LIBS        += -Wl,-Bstatic -lusb-1.0 -Wl,-Bdynamic -lpthread -ludev
-    HIDLIB      = hidapi/libusb/.libs/libhidapi-libusb.a
+    LIBS        += -lusb-1.0 -lpthread -ludev
+    # Prefer the system hidapi when available: the bundled submodule fails to
+    # bootstrap with autoconf >= 2.70 on newer Linux distributions.
+    ifeq ($(shell pkg-config --exists hidapi-libusb && echo yes),yes)
+        CFLAGS  += $(shell pkg-config --cflags hidapi-libusb)
+        LIBS    += $(shell pkg-config --libs hidapi-libusb)
+    else
+        HIDLIB  = hidapi/libusb/.libs/libhidapi-libusb.a
+    endif
 endif
 
 # FreeBSD
@@ -94,7 +101,6 @@ adapter-pickit2.o: adapter-pickit2.c adapter.h hidapi/hidapi/hidapi.h pickit2.h 
   pic32.h
 adapter-stk500v2.o: adapter-stk500v2.c adapter.h pic32.h serial.h
 adapter-uhb.o: adapter-uhb.c adapter.h hidapi/hidapi/hidapi.h pic32.h
-adapter-skde.o: adapter-skde.c adapter.h skde_mdi.h
 adapter-skde.o: adapter-skde.c adapter.h skde_mdi.h
 configure.o: configure.c target.h adapter.h
 executive.o: executive.c pic32.h
