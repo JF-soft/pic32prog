@@ -33,11 +33,8 @@ Both are USB Full Speed (12 Mbps), `bMaxPacketSize0 = 8`, 64-byte bulk packets,
 bus-powered (500 mA). They are **not HID**, so `pic32prog` upstream (which only
 opens HID `0033`/`900a`/`8107`/`8108`) cannot see them.
 
-On Arch Linux, a `uaccess` udev rule grants access without `sudo`:
-
-```
-SUBSYSTEM=="usb", ATTRS{idVendor}=="04d8", ATTRS{idProduct}=="00e0|00e1|8107", MODE="0660", TAG+="uaccess"
-```
+On Linux, [`udev/71-pic32-starterboard.rules`](../udev/71-pic32-starterboard.rules)
+(`MODE="0666"`, no `TAG+="uaccess"`) grants access without `sudo`.
 
 ### Hardware (DS61166A, Fig. A-7)
 

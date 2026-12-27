@@ -20,12 +20,11 @@ cd ~/AUR/pic32prog-skde-git
 makepkg -si
 ```
 
-Access to `04d8:00e0` (and `04d8:00e1` bootloader) uses a `uaccess` udev rule,
-so no `sudo` is needed:
-
-```
-SUBSYSTEM=="usb", ATTRS{idVendor}=="04d8", ATTRS{idProduct}=="00e0|00e1|8107", MODE="0660", TAG+="uaccess"
-```
+Access to `04d8:00e0` (and `04d8:00e1` bootloader) uses the udev rule shipped
+in [`udev/71-pic32-starterboard.rules`](../udev/71-pic32-starterboard.rules)
+(`MODE="0666"`, no `TAG+="uaccess"`), so no `sudo` is needed. Disable the
+MPLAB X `z0*_mchp*.rules` if the device node comes up as `0600` after a power
+cycle (see the comments in the rule file).
 
 ## Usage
 
@@ -85,8 +84,10 @@ If the debugger is ever forced into `04d8:00e1` bootloader mode, reflash
 - `ErasePFM` (`NVMCON=0x4005`) erases program flash only. To erase boot flash,
   `skde_erase_chip()` provides `EraseBFM` using Page Erase (`NVMCON=0x4004`)
   over the three 4 KB BFM pages, enabled **only** when
-  `PIC32PROG_ERASE_BFM=1` is set (so normal `west flash` never touches the
-  bootloader or DEVCFG).
+  `PIC32PROG_ERASE_BFM=1` is set exactly to `1` (so normal `west flash` never
+  touches the bootloader or DEVCFG). Erasing BFM requires an input file that
+  contains boot flash/DEVCFG data; otherwise the operation aborts before any
+  erase.
 - Verified on DM320004: BFM readback SHA256 matches the original backup
   byte-for-byte, three consecutive program+verify cycles pass, and
   `ejtag_state` stays 2 (run).
